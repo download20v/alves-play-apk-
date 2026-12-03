@@ -831,8 +831,18 @@ function playChannel(c){
   const info=$('#episodeInfo');
   if(info){const isEpisode=!!c.seriesTitle&&(c.episode!==undefined||c.seasonNumber!==undefined);info.classList.toggle('hidden',!isEpisode);if(isEpisode){$('#episodeSeriesTitle').textContent=c.seriesTitle;$('#episodeDetails').textContent='Temporada '+(c.seasonNumber||'1')+' · '+(c.episode?'Episódio '+c.episode:'Capítulo')+' — '+c.name;$('#previousEpisode').disabled=!(c.episodeIndex>0);$('#nextEpisode').disabled=!(c.episodeIds&&c.episodeIndex<c.episodeIds.length-1);renderWatchSeason();}}
   cleanupPlayback();$('#mainPlayerBox .player-placeholder')?.remove();const v=$('#mainVideo');v.classList.remove('hidden');v.pause();v.removeAttribute('src');v.removeAttribute('type');v.removeAttribute('autoplay');v.load();showBuffering(true,'Conectando: '+(c.name||'vídeo'));
-  // Filmes e episódios tocam no Video.js dentro do app; o botão "Abrir no app de vídeo" continua disponível.
-  window.AlvesPlayback.start({video:v,item:c,live:classifyItem(c)==='live',relay:proxify,status:showBuffering,error:showPlaybackError});
+  // Android nativo usa Media3/ExoPlayer; navegador continua com o player web.
+  const nativePlayer=window.Capacitor?.isNativePlatform?.() && window.Capacitor?.Plugins?.NativePlayer;
+  if(nativePlayer?.play && c.url){
+    v.classList.add('hidden');
+    nativePlayer.play({url:c.url,title:c.name||'ALVES PLAY'}).then(()=>showBuffering(false)).catch(err=>{
+      v.classList.remove('hidden');
+      showPlaybackError('O player nativo não conseguiu iniciar: '+(err?.message||'erro desconhecido'));
+      window.AlvesPlayback.start({video:v,item:c,live:classifyItem(c)==='live',relay:proxify,status:showBuffering,error:showPlaybackError});
+    });
+  } else {
+    window.AlvesPlayback.start({video:v,item:c,live:classifyItem(c)==='live',relay:proxify,status:showBuffering,error:showPlaybackError});
+  }
   renderChannels();
 }
 function renderWatchSeason(){const c=state.currentMedia,select=$('#watchSeasonSelect'),list=$('#watchSeasonEpisodes');if(!c||!c.seriesTitle||!c.seriesEpisodes){select.innerHTML='<option value="">Temporada atual</option>';list.innerHTML='';return}const seasonMap=new Map();c.seriesEpisodes.forEach(ep=>{const sn=Object.keys(state.selectedSeries?.seasons||{}).find(k=>(state.selectedSeries?.seasons[k]||[]).some(x=>x.id===ep.id))||ep.season||ep.seasonNumber||'1';if(!seasonMap.has(String(sn)))seasonMap.set(String(sn),[]);seasonMap.get(String(sn)).push(ep)});const current=String(c.seasonNumber||'1');select.innerHTML=[...seasonMap.keys()].sort((a,b)=>Number(a)-Number(b)).map(sn=>`<option value="${esc(sn)}" ${sn===current?'selected':''}>Temporada ${esc(sn)}</option>`).join('');renderWatchSeasonEpisodes(current,seasonMap)}
