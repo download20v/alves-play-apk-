@@ -30,12 +30,41 @@ jobs:
       - name: Adicionar plataforma Android
         run: npx cap add android
 
-      - name: Liberar HTTP (cleartext) no AndroidManifest
+      - name: Instalar player nativo Media3
         run: |
-          MANIFEST="android/app/src/main/AndroidManifest.xml"
-          if ! grep -q "usesCleartextTraffic" "$MANIFEST"; then
-            sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$MANIFEST"
-          fi
+          APP_DIR="android/app/src/main"
+          JAVA_DIR="$APP_DIR/java/com/alvesplay/iptv"
+          mkdir -p "$JAVA_DIR"
+          cp native-player/NativePlayerPlugin.java "$JAVA_DIR/"
+          cp native-player/NativePlayerActivity.java "$JAVA_DIR/"
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path("android/app/build.gradle")
+          text = gradle.read_text()
+          deps = "    implementation 'androidx.media3:media3-exoplayer:1.5.1'\\n    implementation 'androidx.media3:media3-ui:1.5.1'\\n"
+          if "media3-exoplayer" not in text:
+              pos = text.rfind("}")
+              text = text[:pos] + deps + text[pos:]
+              gradle.write_text(text)
+          main = Path("android/app/src/main/java/com/alvesplay/iptv/MainActivity.java")
+          main.write_text("""package com.alvesplay.iptv;
+          import com.getcapacitor.BridgeActivity;
+          public class MainActivity extends BridgeActivity {
+            @Override public void onCreate(android.os.Bundle savedInstanceState) {
+              registerPlugin(NativePlayerPlugin.class);
+              super.onCreate(savedInstanceState);
+            }
+          }
+          """)
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          xml = manifest.read_text()
+          activity = '<activity android:name=".NativePlayerActivity" android:configChanges="keyboard|keyboardHidden|orientation|screenSize" android:exported="false" android:screenOrientation="sensorLandscape" />'
+          if "NativePlayerActivity" not in xml:
+              xml = xml.replace("</application>", activity + "\\n    </application>")
+          if "usesCleartextTraffic" not in xml:
+              xml = xml.replace("<application", '<application android:usesCleartextTraffic="true"', 1)
+          manifest.write_text(xml)
+          PY
 
       - name: Sincronizar Capacitor
         run: npx cap sync android
@@ -51,4 +80,3 @@ jobs:
         with:
           name: ALVES-PLAY-APK
           path: android/app/build/outputs/apk/debug/app-debug.apk
-          
